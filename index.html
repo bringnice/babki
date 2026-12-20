@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+
+<html lang="ru">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Мои деньги</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;padding:25px 15px;background:#0d0d14;color:#f4f3fa;font-family:Arial,sans-serif}
+
+main{max-width:500px;margin:auto}
+
+.panel{background:#191824;border:1px solid #302d40;border-radius:20px;padding:20px;margin-bottom:16px}
+
+h2{font-size:16px;margin:0 0 15px}
+
+.balance{position:relative;overflow:hidden;background:linear-gradient(130deg,#38265f,#211a38,#171725);border:1px solid #574477;border-radius:25px;padding:28px 22px;margin-bottom:17px;box-shadow:0 15px 40px #0005}
+
+.balance:after{content:"₽";position:absolute;right:15px;bottom:-35px;font-size:140px;font-weight:bold;color:#ffffff09}
+
+.eyebrow{font-size:11px;letter-spacing:2px;color:#c7b5ee;margin-bottom:15px}
+
+.amount{font-size:clamp(35px,10vw,50px);font-weight:800;overflow-wrap:anywhere;letter-spacing:-2px}
+
+.currency{color:#c7aaff;font-size:20px;margin-left:7px}
+
+input{width:100%;padding:14px;background:#252333;border:1px solid #3b374d;border-radius:11px;color:white;font-size:15px;margin-bottom:10px;outline:none}
+
+input:focus{border-color:#a17bff}
+
+.toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:13px}
+
+button{cursor:pointer;border:0;border-radius:11px;padding:13px;font-weight:bold;font-size:14px}
+
+.toggle button{background:#252333;color:#aaa}
+
+.toggle .active.income{background:#183c30;color:#42d6a0}
+
+.toggle .active.expense{background:#40212b;color:#ff6b7d}
+
+.add{width:100%;background:#9672ef;color:white;margin-top:3px}
+
+.item{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid #302d40}
+
+.item:last-child{border:0}
+
+.details{flex:1;min-width:0}
+
+.details b{display:block;overflow:hidden;text-overflow:ellipsis}
+
+.details small{color:#9291a4;font-size:11px}
+
+.value{font-weight:bold;white-space:nowrap}
+
+.green{color:#42d6a0}.red{color:#ff6b7d}
+
+.delete{background:none;color:#888;padding:5px;font-size:19px}
+
+.empty{text-align:center;color:#888;padding:20px 5px;font-size:13px}
+
+.debt-total{background:#282039;padding:15px;border-radius:13px;margin-bottom:14px}
+
+.debt-total small{display:block;color:#b9a9d8;font-size:11px}
+
+.debt-total strong{font-size:26px}
+
+.debt-item{padding:13px 0;border-bottom:1px solid #302d40}
+
+.debt-top{display:flex;justify-content:space-between;gap:10px}
+
+.debt-name{font-weight:bold;overflow-wrap:anywhere}
+
+.debt-amount{color:#ffb36b;font-weight:bold;white-space:nowrap}
+
+.debt-sub{color:#888;font-size:11px;margin-top:5px}
+
+.actions{display:flex;gap:8px;margin-top:10px}
+
+.small{background:#292637;color:#ddd;padding:9px;font-size:12px}
+
+.pay{color:#42d6a0}
+
+.note{text-align:center;color:#777;font-size:11px;margin:20px}
+
+</style>
+
+</head>
+
+<body>
+
+<main>
+
+<h2>МОИ <span style="color:#a17bff">ДЕНЬГИ</span></h2>
+
+<section class="balance">
+
+<div class="eyebrow">● МОЙ БАЛАНС</div>
+
+<span class="amount" id="balance">0</span>
+
+<span class="currency">₽</span>
+
+</section>
+
+<section class="panel">
+
+<h2>Добавить операцию</h2>
+
+<div class="toggle">
+
+<button id="incomeBtn" class="active income">＋ Пополнение</button>
+
+<button id="expenseBtn" class="expense">－ Расход</button>
+
+</div>
+
+<input id="amountInput" type="text" inputmode="decimal" placeholder="Сумма, ₽">
+
+<input id="descInput" type="text" placeholder="Описание (необязательно)">
+
+<button class="add" id="addBtn">Добавить пополнение</button>
+
+</section>
+
+<section class="panel">
+
+<h2>История операций</h2>
+
+<div id="history"></div>
+
+</section>
+
+<section class="panel">
+
+<h2>Мои долги</h2>
+
+<div class="debt-total">
+
+<small>ОСТАЛОСЬ ВЕРНУТЬ</small>
+
+<strong id="debtTotal">0 ₽</strong>
+
+</div>
+
+<input id="debtAmount" type="text" inputmode="decimal" placeholder="Сумма долга, ₽">
+
+<input id="debtName" type="text" placeholder="Кому / за что должен">
+
+<button class="add" id="addDebt">＋ Добавить долг</button>
+
+<div id="debts"></div>
+
+</section>
+
+<div class="note">Автоматическое сохранение данных в браузере</div>
+
+</main>
+
+<script>
+
+(function(){
+
+const KEY="money-app-data";
+
+let state={type:"income",items:[],debts:[]};
+
+try{
+
+ const saved=JSON.parse(localStorage.getItem(KEY)||"null");
+
+ if(saved){
+
+ state.items=Array.isArray(saved.items)?saved.items:[];
+
+ state.debts=Array.isArray(saved.debts)?saved.debts:[];
+
+ state.type=saved.type||"income";
+
+ }
+
+}catch(e){}
+
+const $=id=>document.getElementById(id);
+
+const money=n=>new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(n);
+
+const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2);
+
+function save(){
+
+ try{localStorage.setItem(KEY,JSON.stringify(state));}
+
+ catch(e){alert("Не удалось сохранить данные. Проверь настройки браузера.");}
+
+}
+
+function parse(id){
+
+ return Number($(id).value.trim().replace(/\s/g,"").replace(",","."));
+
+}
+
+function setType(type){
+
+ state.type=type;
+
+ $("incomeBtn").classList.toggle("active",type==="income");
+
+ $("expenseBtn").classList.toggle("active",type==="expense");
+
+ $("addBtn").textContent=type==="income"?"Добавить пополнение":"Добавить расход";
+
+}
+
+$("incomeBtn").onclick=()=>setType("income");
+
+$("expenseBtn").onclick=()=>setType("expense");
+
+function render(){
+
+ let balance=0;
+
+ state.items.forEach(x=>{
+
+ balance+=x.type==="income"?Number(x.amount):-Number(x.amount);
+
+ });
+
+ $("balance").textContent=money(balance);
+
+ const history=$("history");
+
+ history.innerHTML="";
+
+ if(!state.items.length){
+
+ history.innerHTML='<div class="empty">Операций пока нет</div>';
+
+ }else{
+
+ [...state.items].reverse().forEach(x=>{
+
+ const row=document.createElement("div");
+
+ row.className="item";
+
+ const details=document.createElement("div");
+
+ details.className="details";
+
+ const title=document.createElement("b");
+
+ title.textContent=x.description||(x.type==="income"?"Пополнение":"Расход");
+
+ const date=document.createElement("small");
+
+ date.textContent=new Date(x.date).toLocaleString("ru-RU");
+
+ details.append(title,date);
+
+ const value=document.createElement("div");
+
+ value.className="value "+(x.type==="income"?"green":"red");
+
+ value.textContent=(x.type==="income"?"+":"−")+money(x.amount)+" ₽";
+
+ const del=document.createElement("button");
+
+ del.className="delete";
+
+ del.textContent="×";
+
+ del.onclick=()=>{
+
+ if(confirm("Удалить операцию?")){
+
+ state.items=state.items.filter(a=>a.id!==x.id);
+
+ save();render();
+
+ }
+
+ };
+
+ row.append(details,value,del);
+
+ history.append(row);
+
+ });
+
+ }
+
+ $("debtTotal").textContent=money(
+
+ state.debts.reduce((s,d)=>s+d.remaining,0)
+
+ )+" ₽";
+
+ const debts=$("debts");
+
+ debts.innerHTML="";
+
+ if(!state.debts.length){
+
+ debts.innerHTML='<div class="empty">Долгов пока нет 🤝</div>';
+
+ }
+
+ state.debts.forEach(d=>{
+
+ const wrap=document.createElement("div");
+
+ wrap.className="debt-item";
+
+ const top=document.createElement("div");
+
+ top.className="debt-top";
+
+ const name=document.createElement("div");
+
+ name.className="debt-name";
+
+ name.textContent=d.name||"Долг";
+
+ const amount=document.createElement("div");
+
+ amount.className="debt-amount";
+
+ amount.textContent=money(d.remaining)+" ₽";
+
+ top.append(name,amount);
+
+ const sub=document.createElement("div");
+
+ sub.className="debt-sub";
+
+ sub.textContent="Изначально: "+money(d.original)+" ₽";
+
+ const actions=document.createElement("div");
+
+ actions.className="actions";
+
+ const pay=document.createElement("button");
+
+ pay.className="small pay";
+
+ pay.textContent="Вернуть часть";
+
+ pay.onclick=()=>{
+
+ const v=prompt("Сколько вернул? Остаток: "+money(d.remaining)+" ₽");
+
+ if(v===null)return;
+
+ const n=Number(v.trim().replace(/\s/g,"").replace(",","."));
+
+ if(!Number.isFinite(n)||n<=0||n>d.remaining){
+
+ alert("Некорректная сумма");
+
+ return;
+
+ }
+
+ d.remaining=Math.round((d.remaining-n)*100)/100;
+
+ state.items.push({
+
+ id:id(),type:"expense",amount:n,
+
+ description:"Возврат долга: "+d.name,
+
+ date:new Date().toISOString()
+
+ });
+
+ if(d.remaining===0){
+
+ state.debts=state.debts.filter(a=>a.id!==d.id);
+
+ }
+
+ save();render();
+
+ };
+
+ const remove=document.createElement("button");
+
+ remove.className="small";
+
+ remove.textContent="Удалить";
+
+ remove.onclick=()=>{
+
+ if(confirm("Удалить долг?")){
+
+ state.debts=state.debts.filter(a=>a.id!==d.id);
+
+ save();render();
+
+ }
+
+ };
+
+ actions.append(pay,remove);
+
+ wrap.append(top,sub,actions);
+
+ debts.append(wrap);
+
+ });
+
+}
+
+$("addBtn").onclick=()=>{
+
+ const amount=parse("amountInput");
+
+ if(!Number.isFinite(amount)||amount<=0){
+
+ alert("Введи корректную сумму больше нуля");
+
+ return;
+
+ }
+
+ state.items.push({
+
+ id:id(),type:state.type,
+
+ amount:Math.round(amount*100)/100,
+
+ description:$("descInput").value.trim(),
+
+ date:new Date().toISOString()
+
+ });
+
+ save();render();
+
+ $("amountInput").value="";
+
+ $("descInput").value="";
+
+};
+
+$("amountInput").onkeydown=e=>{
+
+ if(e.key==="Enter")$("addBtn").click();
+
+};
+
+$("addDebt").onclick=()=>{
+
+ const amount=parse("debtAmount");
+
+ if(!Number.isFinite(amount)||amount<=0){
+
+ alert("Введи сумму долга");
+
+ return;
+
+ }
+
+ state.debts.push({
+
+ id:id(),name:$("debtName").value.trim(),
+
+ original:Math.round(amount*100)/100,
+
+ remaining:Math.round(amount*100)/100
+
+ });
+
+ save();render();
+
+ $("debtAmount").value="";
+
+ $("debtName").value="";
+
+};
+
+$("debtAmount").onkeydown=e=>{
+
+ if(e.key==="Enter")$("addDebt").click();
+
+};
+
+setType(state.type);
+
+render();
+
+})();
+
+</script>
+
+</body>
+
+</html>
